@@ -1,2 +1,0 @@
-/** Public API for the procurement module. */
-export {};
