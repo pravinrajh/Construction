@@ -1,0 +1,2622 @@
+// SIPL Workflow 360 — shared MySQL database.
+// Tenant-owned rows carry tenant_id. Authentication lives on users.
+// Tenant authorization lives on memberships, roles, and permissions.
+// ERP business tables are added with the module that owns them.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+  CANCELLED
+
+  @@map("tenant_status")
+}
+
+enum UserStatus {
+  INVITED
+  ACTIVE
+  LOCKED
+  DISABLED
+
+  @@map("user_status")
+}
+
+enum PlatformRole {
+  NONE
+  SUPER_ADMIN
+
+  @@map("platform_role")
+}
+
+enum MembershipStatus {
+  INVITED
+  ACTIVE
+  SUSPENDED
+  REMOVED
+
+  @@map("membership_status")
+}
+
+enum RecordStatus {
+  ACTIVE
+  INACTIVE
+
+  @@map("record_status")
+}
+
+enum PlanStatus {
+  ACTIVE
+  ARCHIVED
+
+  @@map("plan_status")
+}
+
+enum BillingInterval {
+  MONTHLY
+  YEARLY
+
+  @@map("billing_interval")
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+  EXPIRED
+
+  @@map("subscription_status")
+}
+
+/// A customer company. All tenant-owned rows point here.
+model Tenant {
+  id                 String       @id @default(uuid()) @db.Char(36)
+  code               String       @unique @db.VarChar(32)
+  name               String       @db.VarChar(200)
+  slug               String       @unique @db.VarChar(100)
+  email              String?      @db.VarChar(255)
+  phone              String?      @db.VarChar(30)
+  addressLine1       String?      @map("address_line1") @db.VarChar(200)
+  addressLine2       String?      @map("address_line2") @db.VarChar(200)
+  city               String?      @db.VarChar(100)
+  state              String?      @db.VarChar(100)
+  postalCode         String?      @map("postal_code") @db.VarChar(20)
+  country            String?      @db.VarChar(100)
+  registrationNumber String?      @map("registration_number") @db.VarChar(100)
+  status             TenantStatus @default(ACTIVE)
+  createdAt          DateTime     @default(now()) @map("created_at")
+  updatedAt          DateTime     @updatedAt @map("updated_at")
+
+  memberships        TenantUser[]
+  roles              Role[]
+  permissions        Permission[]
+  subscriptions      Subscription[]
+  settings           TenantSetting[]
+  auditLogs          AuditLog[]
+  invitations        TenantInvitation[]
+  refreshSessions    RefreshSession[]
+  leads              Lead[]
+  leadSequences      LeadSequence[]
+  leadStatusEvents   LeadStatusHistory[]
+  leadDocuments      LeadDocument[]
+  docSequences       DocumentSequence[]
+  leadFollowUps      LeadFollowUp[]
+  opportunities      Opportunity[]
+  tenders            Tender[]
+  quotations         Quotation[]
+  quotationLines     QuotationLine[]
+  projects           Project[]
+  projectPackages    ProjectPackage[]
+  projectTeam        ProjectTeamMember[]
+  projectApprovals   ProjectApproval[]
+  projectMilestones  ProjectMilestone[]
+  projectRisks       ProjectRisk[]
+  materialCategories MaterialCategory[]
+  materials          Material[]
+  vendors            Vendor[]
+  vendorCategories   VendorCategory[]
+  vendorDocuments    VendorDocument[]
+  vendorApprovals    VendorApproval[]
+  boqItems           BoqItem[]
+  boqVersions        BoqVersion[]
+  boqLines           BoqLine[]
+  indents            Indent[]
+  indentLines        IndentLine[]
+  approvalSteps      ApprovalStep[]
+  rfqs               Rfq[]
+  rfqLines           RfqLine[]
+  rfqVendors         RfqVendor[]
+  rfqQuotes          RfqQuote[]
+  purchaseOrders     PurchaseOrder[]
+  poLines            PoLine[]
+  poRevisions        PoRevision[]
+  poCharges          PoCharge[]
+  poTemplates PoTemplate[]
+  payComponents      PayComponent[]
+  salaryStructures   SalaryStructure[]
+  payrollRuns        PayrollRun[]
+  payslips           Payslip[]
+  notifications      Notification[]
+  emailOutbox        EmailOutbox[]
+  recordDocuments    RecordDocument[]
+  accountingEntries  AccountingEntry[]
+  grns               Grn[]
+  grnLines           GrnLine[]
+  invoices           Invoice[]
+  invoiceLines       InvoiceLine[]
+  payments           Payment[]
+  hrMasters          HrMaster[]
+  workSites          WorkSite[]
+  employees          Employee[]
+  employeeEvents     EmployeeEvent[]
+  siteAssignments    SiteAssignment[]
+  punches            AttendancePunch[]
+  regularisations    AttendanceRegularisation[]
+  holidays           Holiday[]
+  leaveTypes         LeaveType[]
+  leaveAllocations   LeaveAllocation[]
+  leaveRequests      LeaveRequest[]
+
+  @@map("tenants")
+}
+
+/// Platform identity used for authentication. A user is not a tenant member until a TenantUser row exists.
+model User {
+  id              String       @id @default(uuid()) @db.Char(36)
+  email           String       @unique @db.VarChar(255)
+  /// Password hash only. Argon2id or bcrypt. Never a recoverable password.
+  passwordHash    String?      @map("password_hash") @db.VarChar(255)
+  firstName       String?      @map("first_name") @db.VarChar(100)
+  lastName        String?      @map("last_name") @db.VarChar(100)
+  status          UserStatus   @default(INVITED)
+  /// Platform access. This is not a tenant role and cannot be granted by a company admin.
+  platformRole    PlatformRole @default(NONE) @map("platform_role")
+  emailVerifiedAt DateTime?    @map("email_verified_at")
+  createdAt       DateTime     @default(now()) @map("created_at")
+  updatedAt       DateTime     @updatedAt @map("updated_at")
+
+  memberships           TenantUser[]
+  auditLogs             AuditLog[]
+  refreshSessions       RefreshSession[]
+  passwordResetTokens   PasswordResetToken[]
+  invitationsSent       TenantInvitation[]   @relation("InvitationsSent")
+  ownedLeads            Lead[]               @relation("LeadOwner")
+  createdLeads          Lead[]               @relation("LeadCreatedBy")
+  updatedLeads          Lead[]               @relation("LeadUpdatedBy")
+  archivedLeads         Lead[]               @relation("LeadArchivedBy")
+  leadStatusChanges     LeadStatusHistory[]  @relation("LeadStatusChangedBy")
+  uploadedLeadDocuments LeadDocument[]       @relation("LeadDocumentUploadedBy")
+  ownedFollowUps        LeadFollowUp[]       @relation("FollowUpOwner")
+  createdFollowUps      LeadFollowUp[]       @relation("FollowUpCreatedBy")
+  ownedOpportunities    Opportunity[]        @relation("OpportunityOwner")
+  createdOpportunities  Opportunity[]        @relation("OpportunityCreatedBy")
+  updatedOpportunities  Opportunity[]        @relation("OpportunityUpdatedBy")
+  ownedTenders          Tender[]             @relation("TenderOwner")
+  createdTenders        Tender[]             @relation("TenderCreatedBy")
+  updatedTenders        Tender[]             @relation("TenderUpdatedBy")
+  tenderOutcomes        Tender[]             @relation("TenderOutcomeBy")
+  authoredQuotations    Quotation[]          @relation("QuotationAuthor")
+  submittedQuotations   Quotation[]          @relation("QuotationSubmittedBy")
+  createdProjects       Project[]            @relation("ProjectCreatedBy")
+  updatedProjects       Project[]            @relation("ProjectUpdatedBy")
+  projectAssignments    ProjectTeamMember[]  @relation("ProjectTeamUser")
+  projectAssignmentsBy  ProjectTeamMember[]  @relation("ProjectTeamAssignedBy")
+  projectDecisions      ProjectApproval[]    @relation("ProjectApprovalDecidedBy")
+  projectRisksOwned     ProjectRisk[]        @relation("ProjectRiskOwner")
+  createdMaterials      Material[]           @relation("MaterialCreatedBy")
+  updatedMaterials      Material[]           @relation("MaterialUpdatedBy")
+  createdVendors        Vendor[]             @relation("VendorCreatedBy")
+  updatedVendors        Vendor[]             @relation("VendorUpdatedBy")
+  vendorActions         VendorApproval[]     @relation("VendorApprovalActor")
+  requestedBoqVersions  BoqVersion[]         @relation("BoqRequestedBy")
+  approvedBoqVersions   BoqVersion[]         @relation("BoqApprovedBy")
+  raisedIndents         Indent[]             @relation("IndentRaisedBy")
+  createdRfqs           Rfq[]                @relation("RfqCreatedBy")
+  createdPurchaseOrders PurchaseOrder[]      @relation("PoCreatedBy")
+  createdGrns           Grn[]                @relation("GrnCreatedBy")
+  createdInvoices       Invoice[]            @relation("InvoiceCreatedBy")
+  createdPayments       Payment[]            @relation("PaymentCreatedBy")
+  employeeProfiles      Employee[]           @relation("EmployeeUser")
+  notifications         Notification[]       @relation("NotificationUser")
+  approvalDecisions     ApprovalStep[]       @relation("ApprovalStepDecidedBy")
+
+  @@index([platformRole], map: "users_platform_role_idx")
+  @@map("users")
+}
+
+/// Membership of one user in one tenant. One row per pair, including removed members.
+model TenantUser {
+  id        String           @id @default(uuid()) @db.Char(36)
+  tenantId  String           @map("tenant_id") @db.Char(36)
+  userId    String           @map("user_id") @db.Char(36)
+  status    MembershipStatus @default(INVITED)
+  joinedAt  DateTime?        @map("joined_at")
+  createdAt DateTime         @default(now()) @map("created_at")
+  updatedAt DateTime         @updatedAt @map("updated_at")
+
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user      User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  userRoles UserRole[]
+
+  @@unique([tenantId, userId])
+  @@unique([id, tenantId])
+  @@index([userId], map: "tenant_users_user_id_idx")
+  @@map("tenant_users")
+}
+
+/// Role owned by one tenant. Company Admin is the system role with code company_admin.
+model Role {
+  id          String       @id @default(uuid()) @db.Char(36)
+  tenantId    String       @map("tenant_id") @db.Char(36)
+  code        String       @db.VarChar(100)
+  name        String       @db.VarChar(150)
+  description String?      @db.VarChar(500)
+  status      RecordStatus @default(ACTIVE)
+  isSystem    Boolean      @default(false) @map("is_system")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userRoles       UserRole[]
+  rolePermissions RolePermission[]
+
+  @@unique([tenantId, code])
+  @@unique([id, tenantId])
+  @@map("roles")
+}
+
+/// Permission definition owned by one tenant. The same code may exist in another tenant.
+model Permission {
+  id          String       @id @default(uuid()) @db.Char(36)
+  tenantId    String       @map("tenant_id") @db.Char(36)
+  code        String       @db.VarChar(100)
+  name        String       @db.VarChar(150)
+  description String?      @db.VarChar(500)
+  status      RecordStatus @default(ACTIVE)
+  isSystem    Boolean      @default(false) @map("is_system")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  rolePermissions RolePermission[]
+
+  @@unique([tenantId, code])
+  @@unique([id, tenantId])
+  @@map("permissions")
+}
+
+/// Assigns a tenant role to a membership. The shared tenant_id makes cross-tenant assignment impossible.
+model UserRole {
+  id           String   @id @default(uuid()) @db.Char(36)
+  tenantId     String   @map("tenant_id") @db.Char(36)
+  tenantUserId String   @map("tenant_user_id") @db.Char(36)
+  roleId       String   @map("role_id") @db.Char(36)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  membership TenantUser @relation(fields: [tenantUserId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  role       Role       @relation(fields: [roleId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([tenantUserId, roleId])
+  @@index([tenantId], map: "user_roles_tenant_id_idx")
+  @@index([roleId], map: "user_roles_role_id_idx")
+  @@map("user_roles")
+}
+
+/// Grants one tenant permission to one tenant role. Both parents must belong to the same tenant.
+model RolePermission {
+  id           String   @id @default(uuid()) @db.Char(36)
+  tenantId     String   @map("tenant_id") @db.Char(36)
+  roleId       String   @map("role_id") @db.Char(36)
+  permissionId String   @map("permission_id") @db.Char(36)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  role       Role       @relation(fields: [roleId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@index([tenantId], map: "role_permissions_tenant_id_idx")
+  @@index([permissionId], map: "role_permissions_permission_id_idx")
+  @@map("role_permissions")
+}
+
+/// Catalog row owned by the platform, not by a tenant.
+model SubscriptionPlan {
+  id              String          @id @default(uuid()) @db.Char(36)
+  code            String          @unique @db.VarChar(50)
+  name            String          @db.VarChar(150)
+  description     String?         @db.VarChar(500)
+  billingInterval BillingInterval @map("billing_interval")
+  priceAmount     Decimal         @map("price_amount") @db.Decimal(12, 2)
+  currency        String          @db.Char(3)
+  status          PlanStatus      @default(ACTIVE)
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  subscriptions Subscription[]
+
+  @@map("subscription_plans")
+}
+
+/// A tenant's subscription history. Only one row per tenant may have is_current set.
+model Subscription {
+  id          String             @id @default(uuid()) @db.Char(36)
+  tenantId    String             @map("tenant_id") @db.Char(36)
+  planId      String             @map("plan_id") @db.Char(36)
+  status      SubscriptionStatus
+  /// True for the current subscription. Historical rows keep this null so MySQL can enforce one current row.
+  isCurrent   Boolean?           @map("is_current")
+  startsAt    DateTime           @map("starts_at")
+  endsAt      DateTime?          @map("ends_at")
+  trialEndsAt DateTime?          @map("trial_ends_at")
+  cancelledAt DateTime?          @map("cancelled_at")
+  createdAt   DateTime           @default(now()) @map("created_at")
+  updatedAt   DateTime           @updatedAt @map("updated_at")
+
+  tenant Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  plan   SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, isCurrent])
+  @@index([planId], map: "subscriptions_plan_id_idx")
+  @@index([tenantId, status], map: "subscriptions_tenant_id_status_idx")
+  @@map("subscriptions")
+}
+
+/// Key-value settings for one tenant. Keys are unique inside the tenant and invisible to other tenants.
+model TenantSetting {
+  id        String   @id @default(uuid()) @db.Char(36)
+  tenantId  String   @map("tenant_id") @db.Char(36)
+  key       String   @db.VarChar(100)
+  value     String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, key])
+  @@map("tenant_settings")
+}
+
+/// Append-only security and change record. Platform actions may have a null tenant.
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Char(36)
+  tenantId    String?  @map("tenant_id") @db.Char(36)
+  actorUserId String?  @map("actor_user_id") @db.Char(36)
+  action      String   @db.VarChar(100)
+  entityType  String   @map("entity_type") @db.VarChar(100)
+  entityId    String?  @map("entity_id") @db.Char(36)
+  metadata    Json?
+  ipAddress   String?  @map("ip_address") @db.VarChar(45)
+  userAgent   String?  @map("user_agent") @db.VarChar(255)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  actor  User?   @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt], map: "audit_logs_tenant_id_created_at_idx")
+  @@index([actorUserId], map: "audit_logs_actor_user_id_idx")
+  @@index([entityType, entityId], map: "audit_logs_entity_idx")
+  @@map("audit_logs")
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  REVOKED
+
+  @@map("invitation_status")
+}
+
+/// Server-side refresh session. Only the SHA-256 hash of the cookie token is stored.
+model RefreshSession {
+  id             String    @id @default(uuid()) @db.Char(36)
+  userId         String    @map("user_id") @db.Char(36)
+  tokenHash      String    @unique @map("token_hash") @db.Char(64)
+  expiresAt      DateTime  @map("expires_at")
+  revokedAt      DateTime? @map("revoked_at")
+  replacedById   String?   @map("replaced_by_id") @db.Char(36)
+  activeTenantId String?   @map("active_tenant_id") @db.Char(36)
+  ipAddress      String?   @map("ip_address") @db.VarChar(45)
+  userAgent      String?   @map("user_agent") @db.VarChar(255)
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  user         User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activeTenant Tenant? @relation(fields: [activeTenantId], references: [id], onDelete: SetNull)
+
+  @@index([userId], map: "refresh_sessions_user_id_idx")
+  @@index([activeTenantId], map: "refresh_sessions_active_tenant_id_idx")
+  @@map("refresh_sessions")
+}
+
+/// One-time password reset secret. Only the SHA-256 hash is stored.
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Char(36)
+  userId    String    @map("user_id") @db.Char(36)
+  tokenHash String    @unique @map("token_hash") @db.Char(64)
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "password_reset_tokens_user_id_idx")
+  @@map("password_reset_tokens")
+}
+
+/// Company invitation. The raw token is delivered out of band and is not stored.
+model TenantInvitation {
+  id          String           @id @default(uuid()) @db.Char(36)
+  tenantId    String           @map("tenant_id") @db.Char(36)
+  email       String           @db.VarChar(255)
+  roleCode    String           @default("member") @map("role_code") @db.VarChar(100)
+  tokenHash   String           @unique @map("token_hash") @db.Char(64)
+  status      InvitationStatus @default(PENDING)
+  invitedById String           @map("invited_by_id") @db.Char(36)
+  expiresAt   DateTime         @map("expires_at")
+  respondedAt DateTime?        @map("responded_at")
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invitedBy User   @relation("InvitationsSent", fields: [invitedById], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, email], map: "tenant_invitations_tenant_email_idx")
+  @@index([email], map: "tenant_invitations_email_idx")
+  @@map("tenant_invitations")
+}
+
+enum LeadStatus {
+  NEW
+  ASSIGNED
+  CONTACTED
+  QUALIFIED
+  UNQUALIFIED
+  ON_HOLD
+  CONVERTED
+  WON
+  LOST
+
+  @@map("lead_status")
+}
+
+enum LeadSource {
+  WEBSITE
+  REFERRAL
+  COLD_CALL
+  EMAIL
+  EXHIBITION
+  EXISTING_CLIENT
+  TENDER
+  OTHER
+
+  @@map("lead_source")
+}
+
+enum ProjectType {
+  COMMERCIAL
+  RESIDENTIAL
+  INDUSTRIAL
+  HEALTHCARE
+  HOSPITALITY
+  INSTITUTIONAL
+  OTHER
+
+  @@map("project_type")
+}
+
+/// Per-company yearly counter. The number is incremented with one atomic MySQL statement.
+model LeadSequence {
+  id           String   @id @default(uuid()) @db.Char(36)
+  tenantId     String   @map("tenant_id") @db.Char(36)
+  sequenceYear Int      @map("sequence_year")
+  lastNumber   Int      @map("last_number")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, sequenceYear])
+  @@map("lead_sequences")
+}
+
+/// A business-development lead owned by one company. The prospect is stored on the lead.
+model Lead {
+  id                  String      @id @default(uuid()) @db.Char(36)
+  tenantId            String      @map("tenant_id") @db.Char(36)
+  code                String      @db.VarChar(32)
+  title               String      @db.VarChar(200)
+  source              LeadSource
+  leadDate            DateTime    @map("lead_date") @db.Date
+  ownerUserId         String      @map("owner_user_id") @db.Char(36)
+  status              LeadStatus  @default(NEW)
+  companyName         String      @map("company_name") @db.VarChar(200)
+  companyNameKey      String      @map("company_name_key") @db.VarChar(200)
+  contactPerson       String      @map("contact_person") @db.VarChar(150)
+  designation         String?     @db.VarChar(150)
+  email               String?     @db.VarChar(255)
+  emailKey            String?     @map("email_key") @db.VarChar(255)
+  mobile              String?     @db.VarChar(30)
+  mobileKey           String?     @map("mobile_key") @db.VarChar(20)
+  alternateNumber     String?     @map("alternate_number") @db.VarChar(30)
+  projectName         String      @map("project_name") @db.VarChar(200)
+  projectNameKey      String      @map("project_name_key") @db.VarChar(200)
+  projectLocation     String?     @map("project_location") @db.VarChar(200)
+  city                String?     @db.VarChar(100)
+  state               String?     @db.VarChar(100)
+  projectType         ProjectType @map("project_type")
+  interiorScope       String?     @map("interior_scope") @db.VarChar(500)
+  mepScope            String?     @map("mep_scope") @db.VarChar(500)
+  hvacScope           String?     @map("hvac_scope") @db.VarChar(500)
+  expectedValue       Decimal?    @map("expected_value") @db.Decimal(14, 2)
+  scopeDescription    String?     @map("scope_description") @db.Text
+  expectedClosureDate DateTime?   @map("expected_closure_date") @db.Date
+  nextFollowUpDate    DateTime?   @map("next_follow_up_date") @db.Date
+  remarks             String?     @db.Text
+  archivedAt          DateTime?   @map("archived_at")
+  archivedById        String?     @map("archived_by_id") @db.Char(36)
+  createdById         String      @map("created_by_id") @db.Char(36)
+  updatedById         String      @map("updated_by_id") @db.Char(36)
+  createdAt           DateTime    @default(now()) @map("created_at")
+  updatedAt           DateTime    @updatedAt @map("updated_at")
+
+  tenant        Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  owner         User                @relation("LeadOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  createdBy     User                @relation("LeadCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy     User                @relation("LeadUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+  archivedBy    User?               @relation("LeadArchivedBy", fields: [archivedById], references: [id], onDelete: Restrict)
+  statusEvents  LeadStatusHistory[]
+  documents     LeadDocument[]
+  followUps     LeadFollowUp[]
+  opportunities Opportunity[]
+  tenders       Tender[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, code])
+  @@index([tenantId, status, archivedAt], map: "leads_tenant_status_archived_idx")
+  @@index([tenantId, ownerUserId], map: "leads_tenant_owner_idx")
+  @@index([tenantId, leadDate], map: "leads_tenant_lead_date_idx")
+  @@index([tenantId, nextFollowUpDate], map: "leads_tenant_follow_up_idx")
+  @@index([tenantId, companyNameKey], map: "leads_tenant_company_key_idx")
+  @@index([tenantId, emailKey], map: "leads_tenant_email_key_idx")
+  @@index([tenantId, mobileKey], map: "leads_tenant_mobile_key_idx")
+  @@index([tenantId, projectNameKey], map: "leads_tenant_project_key_idx")
+  @@map("leads")
+}
+
+/// Append-only status changes for one lead. The lead code is never rewritten here.
+model LeadStatusHistory {
+  id          String      @id @default(uuid()) @db.Char(36)
+  tenantId    String      @map("tenant_id") @db.Char(36)
+  leadId      String      @map("lead_id") @db.Char(36)
+  fromStatus  LeadStatus? @map("from_status")
+  toStatus    LeadStatus  @map("to_status")
+  remarks     String?     @db.VarChar(500)
+  changedById String      @map("changed_by_id") @db.Char(36)
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  lead      Lead   @relation(fields: [leadId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  changedBy User   @relation("LeadStatusChangedBy", fields: [changedById], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, leadId, createdAt], map: "lead_status_histories_lead_idx")
+  @@map("lead_status_histories")
+}
+
+/// File metadata for a lead. The bytes live outside the database, under a private storage directory.
+model LeadDocument {
+  id           String   @id @default(uuid()) @db.Char(36)
+  tenantId     String   @map("tenant_id") @db.Char(36)
+  leadId       String   @map("lead_id") @db.Char(36)
+  fileName     String   @map("file_name") @db.VarChar(255)
+  storedName   String   @map("stored_name") @db.VarChar(80)
+  mimeType     String   @map("mime_type") @db.VarChar(150)
+  sizeBytes    Int      @map("size_bytes")
+  storagePath  String   @map("storage_path") @db.VarChar(500)
+  uploadedById String   @map("uploaded_by_id") @db.Char(36)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  tenant     Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  lead       Lead   @relation(fields: [leadId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  uploadedBy User   @relation("LeadDocumentUploadedBy", fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, leadId], map: "lead_documents_lead_idx")
+  @@map("lead_documents")
+}
+
+// ---------------------------------------------------------------------------
+// Business Development phase 1: follow-ups, opportunities, tenders, quotations.
+// ---------------------------------------------------------------------------
+
+enum FollowUpMethod {
+  CALL
+  MEETING
+  SITE_VISIT
+  EMAIL
+  WHATSAPP
+  VIDEO_CALL
+  OTHER
+
+  @@map("follow_up_method")
+}
+
+enum OpportunityStage {
+  QUALIFICATION
+  NEEDS_ANALYSIS
+  PROPOSAL
+  NEGOTIATION
+  WON
+  LOST
+
+  @@map("opportunity_stage")
+}
+
+enum TenderStatus {
+  DRAFT
+  SUBMITTED
+  CLARIFICATION
+  NEGOTIATION
+  WON
+  LOST
+
+  @@map("tender_status")
+}
+
+enum QuotationStatus {
+  DRAFT
+  SUBMITTED
+
+  @@map("quotation_status")
+}
+
+enum WorkPackage {
+  INTERIOR
+  MEP
+  HVAC
+
+  @@map("work_package")
+}
+
+/// Per-company yearly counter for opportunity and tender codes.
+model DocumentSequence {
+  id           String   @id @default(uuid()) @db.Char(36)
+  tenantId     String   @map("tenant_id") @db.Char(36)
+  kind         String   @db.VarChar(32)
+  sequenceYear Int      @map("sequence_year")
+  lastNumber   Int      @map("last_number")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, kind, sequenceYear])
+  @@map("document_sequences")
+}
+
+model LeadFollowUp {
+  id               String         @id @default(uuid()) @db.Char(36)
+  tenantId         String         @map("tenant_id") @db.Char(36)
+  leadId           String         @map("lead_id") @db.Char(36)
+  opportunityId    String?        @map("opportunity_id") @db.Char(36)
+  followUpAt       DateTime       @map("follow_up_at")
+  method           FollowUpMethod
+  summary          String         @db.Text
+  nextAction       String?        @map("next_action") @db.VarChar(500)
+  nextFollowUpDate DateTime?      @map("next_follow_up_date") @db.Date
+  ownerUserId      String         @map("owner_user_id") @db.Char(36)
+  createdById      String         @map("created_by_id") @db.Char(36)
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  lead        Lead         @relation(fields: [leadId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  opportunity Opportunity? @relation(fields: [opportunityId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  owner       User         @relation("FollowUpOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  createdBy   User         @relation("FollowUpCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, leadId, followUpAt], map: "lead_follow_ups_lead_idx")
+  @@index([tenantId, opportunityId], map: "lead_follow_ups_opportunity_idx")
+  @@map("lead_follow_ups")
+}
+
+model Opportunity {
+  id                  String           @id @default(uuid()) @db.Char(36)
+  tenantId            String           @map("tenant_id") @db.Char(36)
+  leadId              String           @map("lead_id") @db.Char(36)
+  code                String           @db.VarChar(32)
+  title               String           @db.VarChar(200)
+  stage               OpportunityStage @default(QUALIFICATION)
+  estimatedValue      Decimal?         @map("estimated_value") @db.Decimal(14, 2)
+  probability         Int              @default(25)
+  expectedClosureDate DateTime?        @map("expected_closure_date") @db.Date
+  competition         String?          @db.VarChar(1000)
+  notes               String?          @db.Text
+  lossReason          String?          @map("loss_reason") @db.VarChar(500)
+  closureNotes        String?          @map("closure_notes") @db.Text
+  closedAt            DateTime?        @map("closed_at")
+  ownerUserId         String           @map("owner_user_id") @db.Char(36)
+  createdById         String           @map("created_by_id") @db.Char(36)
+  updatedById         String           @map("updated_by_id") @db.Char(36)
+  createdAt           DateTime         @default(now()) @map("created_at")
+  updatedAt           DateTime         @updatedAt @map("updated_at")
+
+  tenant    Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  lead      Lead           @relation(fields: [leadId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  owner     User           @relation("OpportunityOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  createdBy User           @relation("OpportunityCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy User           @relation("OpportunityUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+  followUps LeadFollowUp[]
+  tenders   Tender[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, code])
+  @@index([tenantId, stage], map: "opportunities_tenant_stage_idx")
+  @@index([tenantId, leadId], map: "opportunities_tenant_lead_idx")
+  @@index([tenantId, ownerUserId], map: "opportunities_tenant_owner_idx")
+  @@map("opportunities")
+}
+
+model Tender {
+  id                String       @id @default(uuid()) @db.Char(36)
+  tenantId          String       @map("tenant_id") @db.Char(36)
+  opportunityId     String       @map("opportunity_id") @db.Char(36)
+  leadId            String       @map("lead_id") @db.Char(36)
+  code              String       @db.VarChar(32)
+  title             String       @db.VarChar(200)
+  clientReference   String?      @map("client_reference") @db.VarChar(100)
+  receivedDate      DateTime     @map("received_date") @db.Date
+  submissionDueDate DateTime?    @map("submission_due_date") @db.Date
+  hasInterior       Boolean      @default(false) @map("has_interior")
+  hasMep            Boolean      @default(false) @map("has_mep")
+  hasHvac           Boolean      @default(false) @map("has_hvac")
+  status            TenderStatus @default(DRAFT)
+  clarifications    String?      @db.Text
+  negotiationNotes  String?      @map("negotiation_notes") @db.Text
+  exclusions        String?      @db.Text
+  validityDays      Int?         @map("validity_days")
+  taxNotes          String?      @map("tax_notes") @db.VarChar(1000)
+  lossReason        String?      @map("loss_reason") @db.VarChar(500)
+  closureNotes      String?      @map("closure_notes") @db.Text
+  outcomeAt         DateTime?    @map("outcome_at")
+  outcomeById       String?      @map("outcome_by_id") @db.Char(36)
+  ownerUserId       String       @map("owner_user_id") @db.Char(36)
+  createdById       String       @map("created_by_id") @db.Char(36)
+  updatedById       String       @map("updated_by_id") @db.Char(36)
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+
+  tenant      Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  opportunity Opportunity @relation(fields: [opportunityId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  lead        Lead        @relation(fields: [leadId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  owner       User        @relation("TenderOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  createdBy   User        @relation("TenderCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy   User        @relation("TenderUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+  outcomeBy   User?       @relation("TenderOutcomeBy", fields: [outcomeById], references: [id], onDelete: Restrict)
+  quotations  Quotation[]
+  project     Project?
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, code])
+  @@index([tenantId, status], map: "tenders_tenant_status_idx")
+  @@index([tenantId, opportunityId], map: "tenders_tenant_opportunity_idx")
+  @@map("tenders")
+}
+
+/// One quotation version (Q1, Q2, ... or FINAL). Submitted versions are never edited.
+model Quotation {
+  id            String          @id @default(uuid()) @db.Char(36)
+  tenantId      String          @map("tenant_id") @db.Char(36)
+  tenderId      String          @map("tender_id") @db.Char(36)
+  versionNumber Int             @map("version_number")
+  isFinal       Boolean         @default(false) @map("is_final")
+  status        QuotationStatus @default(DRAFT)
+  quotationDate DateTime        @map("quotation_date") @db.Date
+  changeSummary String?         @map("change_summary") @db.Text
+  taxPercent    Decimal         @default(18) @map("tax_percent") @db.Decimal(5, 2)
+  subtotal      Decimal         @default(0) @db.Decimal(16, 2)
+  taxAmount     Decimal         @default(0) @map("tax_amount") @db.Decimal(16, 2)
+  total         Decimal         @default(0) @db.Decimal(16, 2)
+  submittedAt   DateTime?       @map("submitted_at")
+  submittedById String?         @map("submitted_by_id") @db.Char(36)
+  authorId      String          @map("author_id") @db.Char(36)
+  createdAt     DateTime        @default(now()) @map("created_at")
+  updatedAt     DateTime        @updatedAt @map("updated_at")
+
+  tenant      Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  tender      Tender          @relation(fields: [tenderId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  author      User            @relation("QuotationAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  submittedBy User?           @relation("QuotationSubmittedBy", fields: [submittedById], references: [id], onDelete: Restrict)
+  lines       QuotationLine[]
+
+  @@unique([id, tenantId])
+  @@unique([tenderId, versionNumber])
+  @@index([tenantId, tenderId], map: "quotations_tenant_tender_idx")
+  @@map("quotations")
+}
+
+model QuotationLine {
+  id          String      @id @default(uuid()) @db.Char(36)
+  tenantId    String      @map("tenant_id") @db.Char(36)
+  quotationId String      @map("quotation_id") @db.Char(36)
+  sortOrder   Int         @map("sort_order")
+  package     WorkPackage
+  description String      @db.VarChar(1000)
+  uom         String      @db.VarChar(20)
+  quantity    Decimal     @db.Decimal(14, 3)
+  rate        Decimal     @db.Decimal(14, 2)
+  amount      Decimal     @db.Decimal(16, 2)
+  assumptions String?     @db.VarChar(1000)
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  quotation Quotation @relation(fields: [quotationId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@index([tenantId, quotationId, sortOrder], map: "quotation_lines_quotation_idx")
+  @@map("quotation_lines")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2: projects created from a won tender.
+// ---------------------------------------------------------------------------
+
+enum ProjectStatus {
+  DRAFT
+  PENDING_PM_APPROVAL
+  PENDING_PH_APPROVAL
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  CLOSED
+
+  @@map("project_status")
+}
+
+enum ProjectRole {
+  PROJECT_HEAD
+  PROJECT_MANAGER
+  SITE_ENGINEER
+
+  @@map("project_role")
+}
+
+enum ProjectApprovalStage {
+  PROJECT_MANAGER
+  PROJECT_HEAD
+
+  @@map("project_approval_stage")
+}
+
+enum ApprovalDecision {
+  APPROVED
+  SENT_BACK
+
+  @@map("approval_decision")
+}
+
+enum RiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+
+  @@map("risk_level")
+}
+
+enum RiskStatus {
+  OPEN
+  MITIGATED
+  CLOSED
+
+  @@map("risk_status")
+}
+
+model Project {
+  id                    String        @id @default(uuid()) @db.Char(36)
+  tenantId              String        @map("tenant_id") @db.Char(36)
+  code                  String        @db.VarChar(32)
+  tenderId              String        @unique @map("tender_id") @db.Char(36)
+  opportunityId         String        @map("opportunity_id") @db.Char(36)
+  leadId                String        @map("lead_id") @db.Char(36)
+  finalQuotationId      String        @map("final_quotation_id") @db.Char(36)
+  name                  String        @db.VarChar(200)
+  clientName            String        @map("client_name") @db.VarChar(200)
+  clientContact         String?       @map("client_contact") @db.VarChar(150)
+  clientEmail           String?       @map("client_email") @db.VarChar(255)
+  clientMobile          String?       @map("client_mobile") @db.VarChar(30)
+  siteAddress           String        @map("site_address") @db.VarChar(500)
+  city                  String?       @db.VarChar(100)
+  state                 String?       @db.VarChar(100)
+  contractValue         Decimal       @map("contract_value") @db.Decimal(16, 2)
+  taxPercent            Decimal       @map("tax_percent") @db.Decimal(5, 2)
+  startDate             DateTime      @map("start_date") @db.Date
+  endDate               DateTime      @map("end_date") @db.Date
+  status                ProjectStatus @default(DRAFT)
+  paymentTerms          String?       @map("payment_terms") @db.Text
+  advancePercent        Decimal?      @map("advance_percent") @db.Decimal(5, 2)
+  retentionPercent      Decimal?      @map("retention_percent") @db.Decimal(5, 2)
+  defectLiabilityMonths Int?          @map("defect_liability_months")
+  commercialNotes       String?       @map("commercial_notes") @db.Text
+  closureNotes          String?       @map("closure_notes") @db.Text
+  activatedAt           DateTime?     @map("activated_at")
+  completedAt           DateTime?     @map("completed_at")
+  closedAt              DateTime?     @map("closed_at")
+  approvalRound         Int           @default(0) @map("approval_round")
+  createdById           String        @map("created_by_id") @db.Char(36)
+  updatedById           String        @map("updated_by_id") @db.Char(36)
+  createdAt             DateTime      @default(now()) @map("created_at")
+  updatedAt             DateTime      @updatedAt @map("updated_at")
+
+  tenant         Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  tender         Tender              @relation(fields: [tenderId], references: [id], onDelete: Restrict)
+  createdBy      User                @relation("ProjectCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy      User                @relation("ProjectUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+  packages       ProjectPackage[]
+  team           ProjectTeamMember[]
+  approvals      ProjectApproval[]
+  milestones     ProjectMilestone[]
+  risks          ProjectRisk[]
+  boqItems       BoqItem[]
+  boqVersions    BoqVersion[]
+  indents        Indent[]
+  rfqs           Rfq[]
+  purchaseOrders PurchaseOrder[]
+  grns           Grn[]
+  invoices       Invoice[]
+  payments       Payment[]
+  workSites      WorkSite[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, code])
+  @@index([tenantId, status], map: "projects_tenant_status_idx")
+  @@map("projects")
+}
+
+/// Package breakdown carried from the Final quotation.
+model ProjectPackage {
+  id            String      @id @default(uuid()) @db.Char(36)
+  tenantId      String      @map("tenant_id") @db.Char(36)
+  projectId     String      @map("project_id") @db.Char(36)
+  package       WorkPackage
+  contractValue Decimal     @map("contract_value") @db.Decimal(16, 2)
+  lineCount     Int         @map("line_count")
+  scopeSummary  String?     @map("scope_summary") @db.VarChar(1000)
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  project Project @relation(fields: [projectId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([projectId, package])
+  @@map("project_packages")
+}
+
+/// Effective-dated assignment. Ending an assignment keeps the row as history.
+model ProjectTeamMember {
+  id           String      @id @default(uuid()) @db.Char(36)
+  tenantId     String      @map("tenant_id") @db.Char(36)
+  projectId    String      @map("project_id") @db.Char(36)
+  userId       String      @map("user_id") @db.Char(36)
+  role         ProjectRole
+  validFrom    DateTime    @map("valid_from") @db.Date
+  validTo      DateTime?   @map("valid_to") @db.Date
+  endedAt      DateTime?   @map("ended_at")
+  endedById    String?     @map("ended_by_id") @db.Char(36)
+  assignedById String      @map("assigned_by_id") @db.Char(36)
+  createdAt    DateTime    @default(now()) @map("created_at")
+  updatedAt    DateTime    @updatedAt @map("updated_at")
+
+  tenant     Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  project    Project @relation(fields: [projectId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  user       User    @relation("ProjectTeamUser", fields: [userId], references: [id], onDelete: Restrict)
+  assignedBy User    @relation("ProjectTeamAssignedBy", fields: [assignedById], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, projectId], map: "project_team_project_idx")
+  @@index([tenantId, userId, endedAt], map: "project_team_user_idx")
+  @@map("project_team_members")
+}
+
+model ProjectApproval {
+  id          String               @id @default(uuid()) @db.Char(36)
+  tenantId    String               @map("tenant_id") @db.Char(36)
+  projectId   String               @map("project_id") @db.Char(36)
+  round       Int
+  stage       ProjectApprovalStage
+  decision    ApprovalDecision
+  remarks     String?              @db.VarChar(2000)
+  decidedById String               @map("decided_by_id") @db.Char(36)
+  decidedAt   DateTime             @default(now()) @map("decided_at")
+
+  tenant    Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  project   Project @relation(fields: [projectId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  decidedBy User    @relation("ProjectApprovalDecidedBy", fields: [decidedById], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, projectId, decidedAt], map: "project_approvals_project_idx")
+  @@map("project_approvals")
+}
+
+model ProjectMilestone {
+  id           String    @id @default(uuid()) @db.Char(36)
+  tenantId     String    @map("tenant_id") @db.Char(36)
+  projectId    String    @map("project_id") @db.Char(36)
+  name         String    @db.VarChar(200)
+  plannedStart DateTime  @map("planned_start") @db.Date
+  plannedEnd   DateTime  @map("planned_end") @db.Date
+  actualEnd    DateTime? @map("actual_end") @db.Date
+  weight       Int       @default(1)
+  progress     Int       @default(0)
+  sortOrder    Int       @map("sort_order")
+  notes        String?   @db.VarChar(1000)
+  updatedById  String    @map("updated_by_id") @db.Char(36)
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  project Project @relation(fields: [projectId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@index([tenantId, projectId, sortOrder], map: "project_milestones_project_idx")
+  @@map("project_milestones")
+}
+
+model ProjectRisk {
+  id          String     @id @default(uuid()) @db.Char(36)
+  tenantId    String     @map("tenant_id") @db.Char(36)
+  projectId   String     @map("project_id") @db.Char(36)
+  title       String     @db.VarChar(200)
+  description String?    @db.VarChar(2000)
+  severity    RiskLevel
+  likelihood  RiskLevel
+  mitigation  String?    @db.VarChar(2000)
+  ownerUserId String     @map("owner_user_id") @db.Char(36)
+  status      RiskStatus @default(OPEN)
+  raisedById  String     @map("raised_by_id") @db.Char(36)
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  project Project @relation(fields: [projectId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  owner   User    @relation("ProjectRiskOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, projectId, status], map: "project_risks_project_idx")
+  @@map("project_risks")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 3: material master, vendor master, project BOQ.
+// ---------------------------------------------------------------------------
+
+enum MasterStatus {
+  ACTIVE
+  INACTIVE
+
+  @@map("master_status")
+}
+
+enum VendorStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  BLOCKED
+
+  @@map("vendor_status")
+}
+
+enum VendorAction {
+  SUBMITTED
+  CHANGE_SUBMITTED
+  APPROVED
+  SENT_BACK
+  BLOCKED
+  UNBLOCKED
+
+  @@map("vendor_action")
+}
+
+enum VendorDocumentType {
+  GST_CERTIFICATE
+  PAN_CARD
+  MSME_CERTIFICATE
+  CANCELLED_CHEQUE
+  TRADE_LICENSE
+  ISO_CERTIFICATE
+  INSURANCE
+  OTHER
+
+  @@map("vendor_document_type")
+}
+
+enum BoqVersionStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  SUPERSEDED
+
+  @@map("boq_version_status")
+}
+
+model MaterialCategory {
+  id        String   @id @default(uuid()) @db.Char(36)
+  tenantId  String   @map("tenant_id") @db.Char(36)
+  name      String   @db.VarChar(100)
+  nameKey   String   @map("name_key") @db.VarChar(100)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant    Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  materials Material[]
+  vendors   VendorCategory[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, nameKey])
+  @@map("material_categories")
+}
+
+model Material {
+  id             String       @id @default(uuid()) @db.Char(36)
+  tenantId       String       @map("tenant_id") @db.Char(36)
+  code           String       @db.VarChar(20)
+  description    String       @db.VarChar(300)
+  descriptionKey String       @map("description_key") @db.VarChar(300)
+  specification  String?      @db.VarChar(1000)
+  specKey        String       @default("") @map("spec_key") @db.VarChar(255)
+  uom            String       @db.VarChar(20)
+  categoryId     String       @map("category_id") @db.Char(36)
+  hsnCode        String?      @map("hsn_code") @db.VarChar(10)
+  gstRate        Decimal?     @map("gst_rate") @db.Decimal(5, 2)
+  aliases        String?      @db.VarChar(1000)
+  status         MasterStatus @default(ACTIVE)
+  createdById    String       @map("created_by_id") @db.Char(36)
+  updatedById    String       @map("updated_by_id") @db.Char(36)
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  category    MaterialCategory @relation(fields: [categoryId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  createdBy   User             @relation("MaterialCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy   User             @relation("MaterialUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+  boqItems    BoqItem[]
+  indentLines IndentLine[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, code])
+  @@unique([tenantId, descriptionKey, specKey, uom], map: "materials_duplicate_key")
+  @@index([tenantId, status], map: "materials_tenant_status_idx")
+  @@map("materials")
+}
+
+model Vendor {
+  id                String       @id @default(uuid()) @db.Char(36)
+  tenantId          String       @map("tenant_id") @db.Char(36)
+  code              String       @db.VarChar(20)
+  legalName         String       @map("legal_name") @db.VarChar(200)
+  legalNameKey      String       @map("legal_name_key") @db.VarChar(200)
+  tradeName         String?      @map("trade_name") @db.VarChar(200)
+  gstin             String?      @db.VarChar(15)
+  pan               String?      @db.VarChar(10)
+  contactPerson     String?      @map("contact_person") @db.VarChar(150)
+  email             String?      @db.VarChar(255)
+  phone             String?      @db.VarChar(30)
+  addressLine1      String?      @map("address_line1") @db.VarChar(200)
+  addressLine2      String?      @map("address_line2") @db.VarChar(200)
+  city              String?      @db.VarChar(100)
+  state             String?      @db.VarChar(100)
+  postalCode        String?      @map("postal_code") @db.VarChar(12)
+  paymentTerms      String?      @map("payment_terms") @db.VarChar(1000)
+  creditDays        Int?         @map("credit_days")
+  bankName          String?      @map("bank_name") @db.VarChar(150)
+  bankAccountName   String?      @map("bank_account_name") @db.VarChar(200)
+  bankAccountNumber String?      @map("bank_account_number") @db.VarChar(30)
+  bankIfsc          String?      @map("bank_ifsc") @db.VarChar(11)
+  status            VendorStatus @default(DRAFT)
+  approvalRound     Int          @default(0) @map("approval_round")
+  submittedById     String?      @map("submitted_by_id") @db.Char(36)
+  approvedAt        DateTime?    @map("approved_at")
+  blockedReason     String?      @map("blocked_reason") @db.VarChar(1000)
+  createdById       String       @map("created_by_id") @db.Char(36)
+  updatedById       String       @map("updated_by_id") @db.Char(36)
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+
+  tenant         Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  createdBy      User             @relation("VendorCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy      User             @relation("VendorUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+  categories     VendorCategory[]
+  documents      VendorDocument[]
+  approvals      VendorApproval[]
+  rfqInvites     RfqVendor[]
+  purchaseOrders PurchaseOrder[]
+  grns           Grn[]
+  invoices       Invoice[]
+  payments       Payment[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, code])
+  @@unique([tenantId, gstin], map: "vendors_tenant_gstin_key")
+  @@index([tenantId, status], map: "vendors_tenant_status_idx")
+  @@map("vendors")
+}
+
+model VendorCategory {
+  id         String @id @default(uuid()) @db.Char(36)
+  tenantId   String @map("tenant_id") @db.Char(36)
+  vendorId   String @map("vendor_id") @db.Char(36)
+  categoryId String @map("category_id") @db.Char(36)
+
+  tenant   Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  vendor   Vendor           @relation(fields: [vendorId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  category MaterialCategory @relation(fields: [categoryId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@unique([vendorId, categoryId])
+  @@map("vendor_categories")
+}
+
+model VendorDocument {
+  id          String             @id @default(uuid()) @db.Char(36)
+  tenantId    String             @map("tenant_id") @db.Char(36)
+  vendorId    String             @map("vendor_id") @db.Char(36)
+  docType     VendorDocumentType @map("doc_type")
+  docNumber   String?            @map("doc_number") @db.VarChar(100)
+  validFrom   DateTime?          @map("valid_from") @db.Date
+  validTo     DateTime?          @map("valid_to") @db.Date
+  notes       String?            @db.VarChar(500)
+  createdById String             @map("created_by_id") @db.Char(36)
+  createdAt   DateTime           @default(now()) @map("created_at")
+  updatedAt   DateTime           @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  vendor Vendor @relation(fields: [vendorId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@index([tenantId, validTo], map: "vendor_documents_expiry_idx")
+  @@map("vendor_documents")
+}
+
+model VendorApproval {
+  id        String       @id @default(uuid()) @db.Char(36)
+  tenantId  String       @map("tenant_id") @db.Char(36)
+  vendorId  String       @map("vendor_id") @db.Char(36)
+  round     Int
+  action    VendorAction
+  remarks   String?      @db.VarChar(2000)
+  actorId   String       @map("actor_id") @db.Char(36)
+  createdAt DateTime     @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  vendor Vendor @relation(fields: [vendorId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  actor  User   @relation("VendorApprovalActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, vendorId, createdAt], map: "vendor_approvals_vendor_idx")
+  @@map("vendor_approvals")
+}
+
+/// Stable identity of one BOQ line across all versions. Indents refer to this.
+model BoqItem {
+  id         String      @id @default(uuid()) @db.Char(36)
+  tenantId   String      @map("tenant_id") @db.Char(36)
+  projectId  String      @map("project_id") @db.Char(36)
+  itemNo     Int         @map("item_no")
+  package    WorkPackage
+  materialId String      @map("material_id") @db.Char(36)
+  createdAt  DateTime    @default(now()) @map("created_at")
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  project     Project      @relation(fields: [projectId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  material    Material     @relation(fields: [materialId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  lines       BoqLine[]
+  indentLines IndentLine[]
+
+  @@unique([id, tenantId])
+  @@unique([projectId, itemNo])
+  @@map("boq_items")
+}
+
+/// Version 0 is the baseline. Approved versions are never edited.
+model BoqVersion {
+  id            String           @id @default(uuid()) @db.Char(36)
+  tenantId      String           @map("tenant_id") @db.Char(36)
+  projectId     String           @map("project_id") @db.Char(36)
+  versionNumber Int              @map("version_number")
+  status        BoqVersionStatus @default(DRAFT)
+  reason        String?          @db.VarChar(2000)
+  effectiveDate DateTime?        @map("effective_date") @db.Date
+  totalValue    Decimal          @default(0) @map("total_value") @db.Decimal(16, 2)
+  reviewRemarks String?          @map("review_remarks") @db.VarChar(2000)
+  requestedById String           @map("requested_by_id") @db.Char(36)
+  submittedAt   DateTime?        @map("submitted_at")
+  submittedById String?          @map("submitted_by_id") @db.Char(36)
+  approvedById  String?          @map("approved_by_id") @db.Char(36)
+  approvedAt    DateTime?        @map("approved_at")
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  project     Project   @relation(fields: [projectId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  requestedBy User      @relation("BoqRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  approvedBy  User?     @relation("BoqApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+  lines       BoqLine[]
+
+  @@unique([id, tenantId])
+  @@unique([projectId, versionNumber])
+  @@map("boq_versions")
+}
+
+model BoqLine {
+  id            String   @id @default(uuid()) @db.Char(36)
+  tenantId      String   @map("tenant_id") @db.Char(36)
+  versionId     String   @map("version_id") @db.Char(36)
+  itemId        String   @map("item_id") @db.Char(36)
+  description   String   @db.VarChar(500)
+  specification String?  @db.VarChar(1000)
+  uom           String   @db.VarChar(20)
+  quantity      Decimal  @db.Decimal(14, 3)
+  rate          Decimal  @db.Decimal(14, 2)
+  amount        Decimal  @db.Decimal(16, 2)
+  remarks       String?  @db.VarChar(500)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  tenant  Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  version BoqVersion @relation(fields: [versionId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  item    BoqItem    @relation(fields: [itemId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@unique([versionId, itemId])
+  @@map("boq_lines")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 4: indents and the reusable approval-step engine.
+// ---------------------------------------------------------------------------
+
+enum IndentStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  CANCELLED
+
+  @@map("indent_status")
+}
+
+enum IndentLineClass {
+  WITHIN_BOQ
+  EXCESS_QUANTITY
+  NON_BOQ
+
+  @@map("indent_line_class")
+}
+
+enum VarianceFlag {
+  NONE
+  ABOVE_THRESHOLD
+  MAJOR
+
+  @@map("variance_flag")
+}
+
+enum ApprovalStage {
+  PROJECT_MANAGER
+  PROJECT_HEAD
+  DIRECTOR
+  MD
+  PURCHASE_APPROVER
+
+  @@map("approval_stage")
+}
+
+enum ApprovalStepStatus {
+  WAITING
+  PENDING
+  APPROVED
+  SENT_BACK
+  REJECTED
+  CANCELLED
+
+  @@map("approval_step_status")
+}
+
+model Indent {
+  id                 String                  @id @default(uuid()) @db.Char(36)
+  tenantId           String                  @map("tenant_id") @db.Char(36)
+  projectId          String                  @map("project_id") @db.Char(36)
+  code               String                  @db.VarChar(32)
+  status             IndentStatus            @default(DRAFT)
+  requiredBy         DateTime                @map("required_by") @db.Date
+  deliveryLocation   String                  @map("delivery_location") @db.VarChar(300)
+  purpose            String                  @db.VarChar(1000)
+  estimatedValue     Decimal                 @default(0) @map("estimated_value") @db.Decimal(16, 2)
+  varianceFlag       VarianceFlag            @default(NONE) @map("variance_flag")
+  hasNonBoq          Boolean                 @default(false) @map("has_non_boq")
+  projectVariancePct Decimal?                @map("project_variance_pct") @db.Decimal(8, 2)
+  maxLineVariancePct Decimal?                @map("max_line_variance_pct") @db.Decimal(8, 2)
+  rulesSnapshot      String?                 @map("rules_snapshot") @db.VarChar(500)
+  round              Int                     @default(0)
+  submittedAt        DateTime?               @map("submitted_at")
+  decidedAt          DateTime?               @map("decided_at")
+  closingRemarks     String?                 @map("closing_remarks") @db.VarChar(2000)
+  procurementStatus  ProcurementReviewStatus @default(NONE) @map("procurement_status")
+  procurementRemarks String?                 @map("procurement_remarks") @db.VarChar(2000)
+  procurementById    String?                 @map("procurement_by_id") @db.Char(36)
+  procurementAt      DateTime?               @map("procurement_at")
+  raisedById         String                  @map("raised_by_id") @db.Char(36)
+  createdAt          DateTime                @default(now()) @map("created_at")
+  updatedAt          DateTime                @updatedAt @map("updated_at")
+
+  tenant   Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  project  Project      @relation(fields: [projectId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  raisedBy User         @relation("IndentRaisedBy", fields: [raisedById], references: [id], onDelete: Restrict)
+  lines    IndentLine[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, code])
+  @@index([tenantId, projectId, status], map: "indents_project_status_idx")
+  @@index([tenantId, status], map: "indents_tenant_status_idx")
+  @@index([tenantId, procurementStatus], map: "indents_procurement_idx")
+  @@map("indents")
+}
+
+model IndentLine {
+  id             String          @id @default(uuid()) @db.Char(36)
+  tenantId       String          @map("tenant_id") @db.Char(36)
+  indentId       String          @map("indent_id") @db.Char(36)
+  sortOrder      Int             @map("sort_order")
+  boqItemId      String?         @map("boq_item_id") @db.Char(36)
+  materialId     String          @map("material_id") @db.Char(36)
+  description    String          @db.VarChar(500)
+  uom            String          @db.VarChar(20)
+  quantity       Decimal         @db.Decimal(14, 3)
+  rate           Decimal         @db.Decimal(14, 2)
+  amount         Decimal         @db.Decimal(16, 2)
+  remarks        String?         @db.VarChar(500)
+  classification IndentLineClass @default(WITHIN_BOQ)
+  boqQuantity    Decimal?        @map("boq_quantity") @db.Decimal(14, 3)
+  priorQuantity  Decimal         @default(0) @map("prior_quantity") @db.Decimal(14, 3)
+  openQuantity   Decimal         @default(0) @map("open_quantity") @db.Decimal(14, 3)
+  excessQuantity Decimal         @default(0) @map("excess_quantity") @db.Decimal(14, 3)
+  excessPercent  Decimal?        @map("excess_percent") @db.Decimal(8, 2)
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  indent   Indent    @relation(fields: [indentId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  boqItem  BoqItem?  @relation(fields: [boqItemId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  material Material  @relation(fields: [materialId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  rfqLines RfqLine[]
+  poLines  PoLine[]
+
+  @@unique([id, tenantId])
+  @@index([tenantId, boqItemId], map: "indent_lines_boq_item_idx")
+  @@index([tenantId, indentId], map: "indent_lines_indent_idx")
+  @@map("indent_lines")
+}
+
+/// One stage of an approval route. Built when a document is submitted, so later rule changes do not affect it.
+model ApprovalStep {
+  id          String             @id @default(uuid()) @db.Char(36)
+  tenantId    String             @map("tenant_id") @db.Char(36)
+  entityType  String             @map("entity_type") @db.VarChar(32)
+  entityId    String             @map("entity_id") @db.Char(36)
+  round       Int
+  sequence    Int
+  stage       ApprovalStage
+  status      ApprovalStepStatus @default(WAITING)
+  reason      String             @db.VarChar(300)
+  decidedById String?            @map("decided_by_id") @db.Char(36)
+  decidedAt   DateTime?          @map("decided_at")
+  remarks     String?            @db.VarChar(2000)
+  createdAt   DateTime           @default(now()) @map("created_at")
+  updatedAt   DateTime           @updatedAt @map("updated_at")
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  decidedBy User?  @relation("ApprovalStepDecidedBy", fields: [decidedById], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, entityType, entityId], map: "approval_steps_entity_idx")
+  @@index([tenantId, status, stage], map: "approval_steps_queue_idx")
+  @@map("approval_steps")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 5: procurement review, RFQ, comparison, purchase orders.
+// ---------------------------------------------------------------------------
+
+enum ProcurementReviewStatus {
+  NONE
+  PENDING
+  ACCEPTED
+  SENT_BACK
+  REJECTED
+
+  @@map("procurement_review_status")
+}
+
+enum RfqStatus {
+  DRAFT
+  ISSUED
+  AWARDED
+  CANCELLED
+
+  @@map("rfq_status")
+}
+
+enum RfqVendorStatus {
+  INVITED
+  QUOTED
+  DECLINED
+
+  @@map("rfq_vendor_status")
+}
+
+enum PoStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  RELEASED
+  CANCELLED
+
+  @@map("po_status")
+}
+
+model Rfq {
+  id          String    @id @default(uuid()) @db.Char(36)
+  tenantId    String    @map("tenant_id") @db.Char(36)
+  projectId   String    @map("project_id") @db.Char(36)
+  code        String    @db.VarChar(32)
+  title       String    @db.VarChar(200)
+  dueDate     DateTime  @map("due_date") @db.Date
+  status      RfqStatus @default(DRAFT)
+  notes       String?   @db.VarChar(2000)
+  issuedAt    DateTime? @map("issued_at")
+  awardedAt   DateTime? @map("awarded_at")
+  createdById String    @map("created_by_id") @db.Char(36)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  project        Project         @relation(fields: [projectId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  createdBy      User            @relation("RfqCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  lines          RfqLine[]
+  vendors        RfqVendor[]
+  purchaseOrders PurchaseOrder[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, code])
+  @@index([tenantId, status], map: "rfqs_tenant_status_idx")
+  @@map("rfqs")
+}
+
+model RfqLine {
+  id              String   @id @default(uuid()) @db.Char(36)
+  tenantId        String   @map("tenant_id") @db.Char(36)
+  rfqId           String   @map("rfq_id") @db.Char(36)
+  sortOrder       Int      @map("sort_order")
+  indentLineId    String   @map("indent_line_id") @db.Char(36)
+  indentId        String   @map("indent_id") @db.Char(36)
+  boqItemId       String?  @map("boq_item_id") @db.Char(36)
+  materialId      String   @map("material_id") @db.Char(36)
+  description     String   @db.VarChar(500)
+  uom             String   @db.VarChar(20)
+  quantity        Decimal  @db.Decimal(14, 3)
+  boqRate         Decimal  @map("boq_rate") @db.Decimal(14, 2)
+  awardedVendorId String?  @map("awarded_vendor_id") @db.Char(36)
+  justification   String?  @db.VarChar(1000)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  rfq        Rfq        @relation(fields: [rfqId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  indentLine IndentLine @relation(fields: [indentLineId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  quotes     RfqQuote[]
+
+  @@unique([id, tenantId])
+  @@index([tenantId, indentLineId], map: "rfq_lines_indent_line_idx")
+  @@map("rfq_lines")
+}
+
+model RfqVendor {
+  id           String          @id @default(uuid()) @db.Char(36)
+  tenantId     String          @map("tenant_id") @db.Char(36)
+  rfqId        String          @map("rfq_id") @db.Char(36)
+  vendorId     String          @map("vendor_id") @db.Char(36)
+  status       RfqVendorStatus @default(INVITED)
+  quoteRef     String?         @map("quote_ref") @db.VarChar(100)
+  quoteDate    DateTime?       @map("quote_date") @db.Date
+  freight      Decimal         @default(0) @db.Decimal(14, 2)
+  otherCharges Decimal         @default(0) @map("other_charges") @db.Decimal(14, 2)
+  deliveryDays Int?            @map("delivery_days")
+  paymentTerms String?         @map("payment_terms") @db.VarChar(500)
+  validityDays Int?            @map("validity_days")
+  remarks      String?         @db.VarChar(1000)
+  createdAt    DateTime        @default(now()) @map("created_at")
+  updatedAt    DateTime        @updatedAt @map("updated_at")
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  rfq    Rfq        @relation(fields: [rfqId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  vendor Vendor     @relation(fields: [vendorId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  quotes RfqQuote[]
+
+  @@unique([id, tenantId])
+  @@unique([rfqId, vendorId])
+  @@map("rfq_vendors")
+}
+
+model RfqQuote {
+  id          String   @id @default(uuid()) @db.Char(36)
+  tenantId    String   @map("tenant_id") @db.Char(36)
+  rfqVendorId String   @map("rfq_vendor_id") @db.Char(36)
+  rfqLineId   String   @map("rfq_line_id") @db.Char(36)
+  rate        Decimal  @db.Decimal(14, 2)
+  taxPercent  Decimal  @map("tax_percent") @db.Decimal(5, 2)
+  amount      Decimal  @db.Decimal(16, 2)
+  taxAmount   Decimal  @map("tax_amount") @db.Decimal(16, 2)
+  total       Decimal  @db.Decimal(16, 2)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  rfqVendor RfqVendor @relation(fields: [rfqVendorId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  rfqLine   RfqLine   @relation(fields: [rfqLineId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([rfqVendorId, rfqLineId])
+  @@map("rfq_quotes")
+}
+
+model PurchaseOrder {
+  id               String    @id @default(uuid()) @db.Char(36)
+  tenantId         String    @map("tenant_id") @db.Char(36)
+  projectId        String    @map("project_id") @db.Char(36)
+  rfqId            String?   @map("rfq_id") @db.Char(36)
+  vendorId         String    @map("vendor_id") @db.Char(36)
+  code             String    @db.VarChar(32)
+  revision         Int       @default(0)
+  status           PoStatus  @default(DRAFT)
+  deliveryLocation String    @map("delivery_location") @db.VarChar(300)
+  deliveryDate     DateTime  @map("delivery_date") @db.Date
+  paymentTerms     String?   @map("payment_terms") @db.VarChar(1000)
+  otherTerms       String?   @map("other_terms") @db.Text
+  freight          Decimal   @default(0) @db.Decimal(14, 2)
+  otherCharges     Decimal   @default(0) @map("other_charges") @db.Decimal(14, 2)
+  subtotal         Decimal   @default(0) @db.Decimal(16, 2)
+  taxAmount        Decimal   @default(0) @map("tax_amount") @db.Decimal(16, 2)
+  total            Decimal   @default(0) @db.Decimal(16, 2)
+  round            Int       @default(0)
+  rulesSnapshot    String?   @map("rules_snapshot") @db.VarChar(500)
+  revisionReason   String?   @map("revision_reason") @db.VarChar(2000)
+  directReason     String?   @map("direct_reason") @db.VarChar(1000)
+  closingRemarks   String?   @map("closing_remarks") @db.VarChar(2000)
+  submittedAt      DateTime? @map("submitted_at")
+  approvedAt       DateTime? @map("approved_at")
+  releasedAt       DateTime? @map("released_at")
+  releasedById     String?   @map("released_by_id") @db.Char(36)
+  createdById      String    @map("created_by_id") @db.Char(36)
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  tenant    Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  project   Project      @relation(fields: [projectId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  rfq       Rfq?         @relation(fields: [rfqId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  vendor    Vendor       @relation(fields: [vendorId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  createdBy User         @relation("PoCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  lines     PoLine[]
+  revisions PoRevision[]
+  charges   PoCharge[]
+  grns      Grn[]
+  invoices  Invoice[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, code])
+  @@index([tenantId, status], map: "purchase_orders_status_idx")
+  @@index([tenantId, projectId], map: "purchase_orders_project_idx")
+  @@map("purchase_orders")
+}
+
+model PoLine {
+  id           String   @id @default(uuid()) @db.Char(36)
+  tenantId     String   @map("tenant_id") @db.Char(36)
+  poId         String   @map("po_id") @db.Char(36)
+  sortOrder    Int      @map("sort_order")
+  indentLineId String   @map("indent_line_id") @db.Char(36)
+  indentId     String   @map("indent_id") @db.Char(36)
+  rfqLineId    String?  @map("rfq_line_id") @db.Char(36)
+  boqItemId    String?  @map("boq_item_id") @db.Char(36)
+  materialId   String   @map("material_id") @db.Char(36)
+  description  String   @db.VarChar(500)
+  uom          String   @db.VarChar(20)
+  quantity     Decimal  @db.Decimal(14, 3)
+  rate         Decimal  @db.Decimal(14, 2)
+  taxPercent   Decimal  @map("tax_percent") @db.Decimal(5, 2)
+  amount       Decimal  @db.Decimal(16, 2)
+  taxAmount    Decimal  @map("tax_amount") @db.Decimal(16, 2)
+  total        Decimal  @db.Decimal(16, 2)
+  boqRate      Decimal  @map("boq_rate") @db.Decimal(14, 2)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  tenant     Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  po         PurchaseOrder @relation(fields: [poId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  indentLine IndentLine    @relation(fields: [indentLineId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@index([tenantId, indentLineId], map: "po_lines_indent_line_idx")
+  @@index([tenantId, poId], map: "po_lines_po_idx")
+  @@map("po_lines")
+}
+
+/// Snapshot of a PO before it was revised. The live PO always holds the latest revision.
+model PoRevision {
+  id          String   @id @default(uuid()) @db.Char(36)
+  tenantId    String   @map("tenant_id") @db.Char(36)
+  poId        String   @map("po_id") @db.Char(36)
+  revision    Int
+  snapshot    String   @db.LongText
+  reason      String   @db.VarChar(2000)
+  createdById String   @map("created_by_id") @db.Char(36)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  tenant Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  po     PurchaseOrder @relation(fields: [poId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([poId, revision])
+  @@map("po_revisions")
+}
+
+// ---------- Phase 6: delivery (GRN), supplier invoices and payment releases ----------
+
+enum GrnStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  CANCELLED
+
+  @@map("grn_status")
+}
+
+enum InspectionStatus {
+  PENDING
+  PASSED
+  PARTIAL
+  FAILED
+
+  @@map("inspection_status")
+}
+
+enum ReturnStatus {
+  NONE
+  PENDING
+  RETURNED
+  REPLACED
+
+  @@map("return_status")
+}
+
+enum InvoiceStatus {
+  DRAFT
+  SUBMITTED
+  ON_HOLD
+  VERIFIED
+  REJECTED
+  CANCELLED
+
+  @@map("invoice_status")
+}
+
+enum MatchStatus {
+  PENDING
+  MATCHED
+  MISMATCH
+
+  @@map("match_status")
+}
+
+enum PaymentStatus {
+  REQUESTED
+  APPROVED
+  PAID
+  REJECTED
+  CANCELLED
+
+  @@map("payment_status")
+}
+
+enum PaymentMode {
+  NEFT
+  RTGS
+  IMPS
+  CHEQUE
+  UPI
+  CASH
+  OTHER
+
+  @@map("payment_mode")
+}
+
+/// Goods received note: one delivery against a released purchase order. A PO can have many.
+model Grn {
+  id               String           @id @default(uuid()) @db.Char(36)
+  tenantId         String           @map("tenant_id") @db.Char(36)
+  projectId        String           @map("project_id") @db.Char(36)
+  poId             String           @map("po_id") @db.Char(36)
+  poRevision       Int              @map("po_revision")
+  vendorId         String           @map("vendor_id") @db.Char(36)
+  code             String           @db.VarChar(32)
+  status           GrnStatus        @default(DRAFT)
+  receiptDate      DateTime         @map("receipt_date") @db.Date
+  deliveryNote     String           @map("delivery_note") @db.VarChar(100)
+  deliveryNoteDate DateTime?        @map("delivery_note_date") @db.Date
+  vehicleNo        String?          @map("vehicle_no") @db.VarChar(40)
+  inspectionStatus InspectionStatus @default(PENDING) @map("inspection_status")
+  remarks          String?          @db.VarChar(2000)
+  discrepancy      String?          @db.VarChar(2000)
+  returnStatus     ReturnStatus     @default(NONE) @map("return_status")
+  returnRemarks    String?          @map("return_remarks") @db.VarChar(2000)
+  decisionRemarks  String?          @map("decision_remarks") @db.VarChar(2000)
+  submittedAt      DateTime?        @map("submitted_at")
+  approvedAt       DateTime?        @map("approved_at")
+  decidedById      String?          @map("decided_by_id") @db.Char(36)
+  createdById      String           @map("created_by_id") @db.Char(36)
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  project      Project       @relation(fields: [projectId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  po           PurchaseOrder @relation(fields: [poId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  vendor       Vendor        @relation(fields: [vendorId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  createdBy    User          @relation("GrnCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  lines        GrnLine[]
+  invoiceLines InvoiceLine[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, code])
+  @@index([tenantId, status], map: "grns_status_idx")
+  @@index([tenantId, poId], map: "grns_po_idx")
+  @@map("grns")
+}
+
+/// Received, accepted and rejected quantity of one PO line. Keyed to the indent line, which stays
+/// the same across PO revisions.
+model GrnLine {
+  id              String   @id @default(uuid()) @db.Char(36)
+  tenantId        String   @map("tenant_id") @db.Char(36)
+  grnId           String   @map("grn_id") @db.Char(36)
+  sortOrder       Int      @map("sort_order")
+  indentLineId    String   @map("indent_line_id") @db.Char(36)
+  boqItemId       String?  @map("boq_item_id") @db.Char(36)
+  materialId      String   @map("material_id") @db.Char(36)
+  description     String   @db.VarChar(500)
+  uom             String   @db.VarChar(20)
+  orderedQty      Decimal  @map("ordered_qty") @db.Decimal(14, 3)
+  challanQty      Decimal  @map("challan_qty") @db.Decimal(14, 3)
+  receivedQty     Decimal  @map("received_qty") @db.Decimal(14, 3)
+  acceptedQty     Decimal  @map("accepted_qty") @db.Decimal(14, 3)
+  rejectedQty     Decimal  @map("rejected_qty") @db.Decimal(14, 3)
+  rate            Decimal  @db.Decimal(14, 2)
+  taxPercent      Decimal  @map("tax_percent") @db.Decimal(5, 2)
+  rejectionReason String?  @map("rejection_reason") @db.VarChar(500)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  grn          Grn           @relation(fields: [grnId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  invoiceLines InvoiceLine[]
+
+  @@unique([id, tenantId])
+  @@index([tenantId, grnId], map: "grn_lines_grn_idx")
+  @@index([tenantId, indentLineId], map: "grn_lines_indent_line_idx")
+  @@map("grn_lines")
+}
+
+/// Supplier invoice against one purchase order, allocated to accepted GRN quantities.
+model Invoice {
+  id               String        @id @default(uuid()) @db.Char(36)
+  tenantId         String        @map("tenant_id") @db.Char(36)
+  projectId        String        @map("project_id") @db.Char(36)
+  poId             String        @map("po_id") @db.Char(36)
+  vendorId         String        @map("vendor_id") @db.Char(36)
+  code             String        @db.VarChar(32)
+  invoiceNo        String        @map("invoice_no") @db.VarChar(60)
+  invoiceDate      DateTime      @map("invoice_date") @db.Date
+  dueDate          DateTime      @map("due_date") @db.Date
+  vendorGstin      String?       @map("vendor_gstin") @db.VarChar(20)
+  subtotal         Decimal       @default(0) @db.Decimal(16, 2)
+  taxAmount        Decimal       @default(0) @map("tax_amount") @db.Decimal(16, 2)
+  freight          Decimal       @default(0) @db.Decimal(14, 2)
+  otherCharges     Decimal       @default(0) @map("other_charges") @db.Decimal(14, 2)
+  total            Decimal       @default(0) @db.Decimal(16, 2)
+  status           InvoiceStatus @default(DRAFT)
+  matchStatus      MatchStatus   @default(PENDING) @map("match_status")
+  matchNotes       String?       @map("match_notes") @db.Text
+  exceptionById    String?       @map("exception_by_id") @db.Char(36)
+  exceptionAt      DateTime?     @map("exception_at")
+  exceptionRemarks String?       @map("exception_remarks") @db.VarChar(2000)
+  holdReason       String?       @map("hold_reason") @db.VarChar(2000)
+  accountCode      String?       @map("account_code") @db.VarChar(60)
+  verifiedById     String?       @map("verified_by_id") @db.Char(36)
+  verifiedAt       DateTime?     @map("verified_at")
+  remarks          String?       @db.VarChar(2000)
+  closingRemarks   String?       @map("closing_remarks") @db.VarChar(2000)
+  submittedAt      DateTime?     @map("submitted_at")
+  createdById      String        @map("created_by_id") @db.Char(36)
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  tenant    Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  project   Project       @relation(fields: [projectId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  po        PurchaseOrder @relation(fields: [poId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  vendor    Vendor        @relation(fields: [vendorId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  createdBy User          @relation("InvoiceCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  lines     InvoiceLine[]
+  payments  Payment[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, code])
+  @@unique([tenantId, vendorId, invoiceNo], map: "invoices_vendor_invoice_no_key")
+  @@index([tenantId, status], map: "invoices_status_idx")
+  @@index([tenantId, poId], map: "invoices_po_idx")
+  @@map("invoices")
+}
+
+/// Quantity billed against one GRN line, with the invoiced rate and tax.
+model InvoiceLine {
+  id           String   @id @default(uuid()) @db.Char(36)
+  tenantId     String   @map("tenant_id") @db.Char(36)
+  invoiceId    String   @map("invoice_id") @db.Char(36)
+  sortOrder    Int      @map("sort_order")
+  grnId        String   @map("grn_id") @db.Char(36)
+  grnLineId    String   @map("grn_line_id") @db.Char(36)
+  indentLineId String   @map("indent_line_id") @db.Char(36)
+  description  String   @db.VarChar(500)
+  uom          String   @db.VarChar(20)
+  quantity     Decimal  @db.Decimal(14, 3)
+  rate         Decimal  @db.Decimal(14, 2)
+  taxPercent   Decimal  @map("tax_percent") @db.Decimal(5, 2)
+  amount       Decimal  @db.Decimal(16, 2)
+  taxAmount    Decimal  @map("tax_amount") @db.Decimal(16, 2)
+  total        Decimal  @db.Decimal(16, 2)
+  poRate       Decimal  @map("po_rate") @db.Decimal(14, 2)
+  poTaxPercent Decimal  @map("po_tax_percent") @db.Decimal(5, 2)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  invoice Invoice @relation(fields: [invoiceId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  grn     Grn     @relation(fields: [grnId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  grnLine GrnLine @relation(fields: [grnLineId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@index([tenantId, invoiceId], map: "invoice_lines_invoice_idx")
+  @@index([tenantId, grnLineId], map: "invoice_lines_grn_line_idx")
+  @@map("invoice_lines")
+}
+
+/// One payment release against a verified invoice. An invoice can be paid in parts.
+model Payment {
+  id              String        @id @default(uuid()) @db.Char(36)
+  tenantId        String        @map("tenant_id") @db.Char(36)
+  invoiceId       String        @map("invoice_id") @db.Char(36)
+  projectId       String        @map("project_id") @db.Char(36)
+  vendorId        String        @map("vendor_id") @db.Char(36)
+  code            String        @db.VarChar(32)
+  amount          Decimal       @db.Decimal(16, 2)
+  status          PaymentStatus @default(REQUESTED)
+  mode            PaymentMode   @default(NEFT)
+  plannedDate     DateTime      @map("planned_date") @db.Date
+  bankAccount     String?       @map("bank_account") @db.VarChar(100)
+  reference       String?       @db.VarChar(100)
+  paidDate        DateTime?     @map("paid_date") @db.Date
+  remarks         String?       @db.VarChar(2000)
+  decisionRemarks String?       @map("decision_remarks") @db.VarChar(2000)
+  decidedById     String?       @map("decided_by_id") @db.Char(36)
+  decidedAt       DateTime?     @map("decided_at")
+  paidById        String?       @map("paid_by_id") @db.Char(36)
+  paidAt          DateTime?     @map("paid_at")
+  createdById     String        @map("created_by_id") @db.Char(36)
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  tenant    Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  invoice   Invoice @relation(fields: [invoiceId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  project   Project @relation(fields: [projectId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  vendor    Vendor  @relation(fields: [vendorId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  createdBy User    @relation("PaymentCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, code])
+  @@index([tenantId, status], map: "payments_status_idx")
+  @@index([tenantId, invoiceId], map: "payments_invoice_idx")
+  @@map("payments")
+}
+
+// ---------- HR, attendance and leave (Phase 7) ----------
+
+enum HrMasterKind {
+  DEPARTMENT
+  DESIGNATION
+}
+
+enum HrRecordStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum EmploymentType {
+  PERMANENT
+  CONTRACT
+  TRAINEE
+  CONSULTANT
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  ON_NOTICE
+  SEPARATED
+}
+
+enum EmployeeEventType {
+  ONBOARDED
+  UPDATED
+  TRANSFERRED
+  ROLE_CHANGED
+  SEPARATED
+  REJOINED
+}
+
+enum SiteAssignmentStatus {
+  REQUESTED
+  ACTIVE
+  REJECTED
+  ENDED
+}
+
+enum PunchType {
+  IN
+  OUT
+}
+
+enum PunchStatus {
+  VALID
+  EXCEPTION
+  APPROVED
+  REJECTED
+}
+
+enum HrRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+model HrMaster {
+  id        String         @id @default(uuid()) @db.Char(36)
+  tenantId  String         @map("tenant_id") @db.Char(36)
+  kind      HrMasterKind
+  name      String         @db.VarChar(120)
+  nameKey   String         @map("name_key") @db.VarChar(120)
+  status    HrRecordStatus @default(ACTIVE)
+  createdAt DateTime       @default(now()) @map("created_at")
+  updatedAt DateTime       @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, kind, nameKey], map: "hr_masters_name_key")
+  @@map("hr_masters")
+}
+
+model WorkSite {
+  id        String         @id @default(uuid()) @db.Char(36)
+  tenantId  String         @map("tenant_id") @db.Char(36)
+  code      String         @db.VarChar(32)
+  name      String         @db.VarChar(200)
+  projectId String?        @map("project_id") @db.Char(36)
+  address   String?        @db.VarChar(500)
+  latitude  Float?
+  longitude Float?
+  radiusM   Int            @default(200) @map("radius_m")
+  status    HrRecordStatus @default(ACTIVE)
+  createdAt DateTime       @default(now()) @map("created_at")
+  updatedAt DateTime       @updatedAt @map("updated_at")
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  project Project? @relation(fields: [projectId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, code])
+  @@map("work_sites")
+}
+
+model Employee {
+  id               String         @id @default(uuid()) @db.Char(36)
+  tenantId         String         @map("tenant_id") @db.Char(36)
+  code             String         @db.VarChar(32)
+  userId           String?        @map("user_id") @db.Char(36)
+  firstName        String         @map("first_name") @db.VarChar(100)
+  lastName         String?        @map("last_name") @db.VarChar(100)
+  email            String?        @db.VarChar(255)
+  mobile           String?        @db.VarChar(30)
+  dateOfBirth      DateTime?      @map("date_of_birth") @db.Date
+  gender           String?        @db.VarChar(20)
+  address          String?        @db.VarChar(500)
+  emergencyContact String?        @map("emergency_contact") @db.VarChar(200)
+  joiningDate      DateTime       @map("joining_date") @db.Date
+  employmentType   EmploymentType @default(PERMANENT) @map("employment_type")
+  departmentId     String?        @map("department_id") @db.Char(36)
+  designationId    String?        @map("designation_id") @db.Char(36)
+  managerId        String?        @map("manager_id") @db.Char(36)
+  status           EmployeeStatus @default(ACTIVE)
+  separationDate   DateTime?      @map("separation_date") @db.Date
+  separationReason String?        @map("separation_reason") @db.VarChar(500)
+  createdById      String         @map("created_by_id") @db.Char(36)
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user   User?  @relation("EmployeeUser", fields: [userId], references: [id], onDelete: Restrict)
+
+  salaryStructures SalaryStructure[]
+  payslips         Payslip[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, code])
+  @@unique([tenantId, userId], map: "employees_user_key")
+  @@index([tenantId, status], map: "employees_status_idx")
+  @@map("employees")
+}
+
+model EmployeeEvent {
+  id            String            @id @default(uuid()) @db.Char(36)
+  tenantId      String            @map("tenant_id") @db.Char(36)
+  employeeId    String            @map("employee_id") @db.Char(36)
+  type          EmployeeEventType
+  effectiveDate DateTime          @map("effective_date") @db.Date
+  details       String            @db.VarChar(2000)
+  actorUserId   String            @map("actor_user_id") @db.Char(36)
+  createdAt     DateTime          @default(now()) @map("created_at")
+  updatedAt     DateTime          @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, employeeId], map: "employee_events_employee_idx")
+  @@map("employee_events")
+}
+
+model SiteAssignment {
+  id            String               @id @default(uuid()) @db.Char(36)
+  tenantId      String               @map("tenant_id") @db.Char(36)
+  employeeId    String               @map("employee_id") @db.Char(36)
+  siteId        String               @map("site_id") @db.Char(36)
+  validFrom     DateTime             @map("valid_from") @db.Date
+  validTo       DateTime?            @map("valid_to") @db.Date
+  status        SiteAssignmentStatus
+  reason        String?              @db.VarChar(1000)
+  requestedById String               @map("requested_by_id") @db.Char(36)
+  decidedById   String?              @map("decided_by_id") @db.Char(36)
+  decidedAt     DateTime?            @map("decided_at")
+  remarks       String?              @db.VarChar(1000)
+  createdAt     DateTime             @default(now()) @map("created_at")
+  updatedAt     DateTime             @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, employeeId], map: "site_assignments_employee_idx")
+  @@index([tenantId, status], map: "site_assignments_status_idx")
+  @@map("site_assignments")
+}
+
+model AttendancePunch {
+  id              String      @id @default(uuid()) @db.Char(36)
+  tenantId        String      @map("tenant_id") @db.Char(36)
+  employeeId      String      @map("employee_id") @db.Char(36)
+  siteId          String      @map("site_id") @db.Char(36)
+  type            PunchType
+  punchedAt       DateTime    @map("punched_at")
+  workDate        DateTime    @map("work_date") @db.Date
+  latitude        Float?
+  longitude       Float?
+  accuracyM       Float?      @map("accuracy_m")
+  distanceM       Int?        @map("distance_m")
+  withinGeofence  Boolean     @map("within_geofence")
+  deviceRef       String?     @map("device_ref") @db.VarChar(255)
+  ipAddress       String?     @map("ip_address") @db.VarChar(64)
+  status          PunchStatus
+  exceptionReason String?     @map("exception_reason") @db.VarChar(500)
+  employeeNote    String?     @map("employee_note") @db.VarChar(500)
+  decidedById     String?     @map("decided_by_id") @db.Char(36)
+  decidedAt       DateTime?   @map("decided_at")
+  remarks         String?     @db.VarChar(1000)
+  createdAt       DateTime    @default(now()) @map("created_at")
+  updatedAt       DateTime    @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, employeeId, workDate], map: "attendance_punches_employee_day_idx")
+  @@index([tenantId, workDate], map: "attendance_punches_day_idx")
+  @@index([tenantId, status], map: "attendance_punches_status_idx")
+  @@map("attendance_punches")
+}
+
+model AttendanceRegularisation {
+  id          String          @id @default(uuid()) @db.Char(36)
+  tenantId    String          @map("tenant_id") @db.Char(36)
+  employeeId  String          @map("employee_id") @db.Char(36)
+  workDate    DateTime        @map("work_date") @db.Date
+  siteId      String?         @map("site_id") @db.Char(36)
+  inTime      String          @map("in_time") @db.VarChar(5)
+  outTime     String          @map("out_time") @db.VarChar(5)
+  reason      String          @db.VarChar(1000)
+  status      HrRequestStatus @default(PENDING)
+  decidedById String?         @map("decided_by_id") @db.Char(36)
+  decidedAt   DateTime?       @map("decided_at")
+  remarks     String?         @db.VarChar(1000)
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, employeeId, workDate], map: "attendance_regularisations_employee_idx")
+  @@index([tenantId, status], map: "attendance_regularisations_status_idx")
+  @@map("attendance_regularisations")
+}
+
+model Holiday {
+  id        String   @id @default(uuid()) @db.Char(36)
+  tenantId  String   @map("tenant_id") @db.Char(36)
+  date      DateTime @db.Date
+  name      String   @db.VarChar(120)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, date], map: "holidays_date_key")
+  @@map("holidays")
+}
+
+model LeaveType {
+  id           String         @id @default(uuid()) @db.Char(36)
+  tenantId     String         @map("tenant_id") @db.Char(36)
+  code         String         @db.VarChar(16)
+  name         String         @db.VarChar(100)
+  annualDays   Float          @map("annual_days")
+  paid         Boolean        @default(true)
+  allowHalfDay Boolean        @default(true) @map("allow_half_day")
+  status       HrRecordStatus @default(ACTIVE)
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, code])
+  @@map("leave_types")
+}
+
+model LeaveAllocation {
+  id          String   @id @default(uuid()) @db.Char(36)
+  tenantId    String   @map("tenant_id") @db.Char(36)
+  employeeId  String   @map("employee_id") @db.Char(36)
+  leaveTypeId String   @map("leave_type_id") @db.Char(36)
+  year        Int
+  days        Float
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, employeeId, leaveTypeId, year], map: "leave_allocations_key")
+  @@map("leave_allocations")
+}
+
+model LeaveRequest {
+  id            String          @id @default(uuid()) @db.Char(36)
+  tenantId      String          @map("tenant_id") @db.Char(36)
+  code          String          @db.VarChar(32)
+  employeeId    String          @map("employee_id") @db.Char(36)
+  leaveTypeId   String          @map("leave_type_id") @db.Char(36)
+  fromDate      DateTime        @map("from_date") @db.Date
+  toDate        DateTime        @map("to_date") @db.Date
+  halfDay       Boolean         @default(false) @map("half_day")
+  days          Float
+  reason        String          @db.VarChar(1000)
+  status        HrRequestStatus @default(PENDING)
+  requestedById String          @map("requested_by_id") @db.Char(36)
+  decidedById   String?         @map("decided_by_id") @db.Char(36)
+  decidedAt     DateTime?       @map("decided_at")
+  remarks       String?         @db.VarChar(1000)
+  createdAt     DateTime        @default(now()) @map("created_at")
+  updatedAt     DateTime        @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, code])
+  @@index([tenantId, employeeId], map: "leave_requests_employee_idx")
+  @@index([tenantId, status], map: "leave_requests_status_idx")
+  @@map("leave_requests")
+}
+
+// ---------- Payroll, notifications, documents, PO charges and accounting adapter (Phase 9) ----------
+
+enum PoChargeType {
+  TRANSPORT
+  DELIVERY
+  INSTALLATION
+  LOADING_UNLOADING
+  OTHER
+}
+
+/// One additional charge on a purchase order. purchase_orders.freight and other_charges hold their totals.
+model PoCharge {
+  id          String       @id @default(uuid()) @db.Char(36)
+  tenantId    String       @map("tenant_id") @db.Char(36)
+  poId        String       @map("po_id") @db.Char(36)
+  sortOrder   Int          @map("sort_order")
+  type        PoChargeType
+  description String?      @db.VarChar(300)
+  amount      Decimal      @db.Decimal(14, 2)
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+
+  tenant Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  po     PurchaseOrder @relation(fields: [poId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@index([tenantId, poId], map: "po_charges_po_idx")
+  @@map("po_charges")
+}
+
+model PoTemplate {
+  id               String   @id @default(uuid()) @db.Char(36)
+  tenantId         String   @map("tenant_id") @db.Char(36)
+  name             String   @db.VarChar(100)
+  description      String?  @db.VarChar(300)
+  vendorId         String?  @map("vendor_id") @db.Char(36)
+  deliveryLocation String?  @map("delivery_location") @db.VarChar(300)
+  deliveryDays     Int?     @map("delivery_days")
+  paymentTerms     String?  @map("payment_terms") @db.VarChar(1000)
+  otherTerms       String?  @map("other_terms") @db.Text
+  taxPercent       Decimal  @map("tax_percent") @db.Decimal(5, 2)
+  charges          String   @db.Text
+  active           Boolean  @default(true)
+  createdById      String   @map("created_by_id") @db.Char(36)
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, name])
+  @@map("po_templates")
+}
+
+enum PayComponentKind {
+  EARNING
+  DEDUCTION
+}
+
+enum PayComponentMethod {
+  FIXED
+  PERCENT_OF_COMPONENT
+  PERCENT_OF_GROSS
+}
+
+/// Earning or deduction defined by the company. Nothing statutory is built in.
+model PayComponent {
+  id              String             @id @default(uuid()) @db.Char(36)
+  tenantId        String             @map("tenant_id") @db.Char(36)
+  code            String             @db.VarChar(20)
+  name            String             @db.VarChar(100)
+  kind            PayComponentKind
+  method          PayComponentMethod
+  baseComponentId String?            @map("base_component_id") @db.Char(36)
+  defaultValue    Decimal            @default(0) @map("default_value") @db.Decimal(14, 2)
+  maxAmount       Decimal?           @map("max_amount") @db.Decimal(14, 2)
+  proRata         Boolean            @default(true) @map("pro_rata")
+  sortOrder       Int                @default(0) @map("sort_order")
+  status          HrRecordStatus     @default(ACTIVE)
+  createdAt       DateTime           @default(now()) @map("created_at")
+  updatedAt       DateTime           @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, code])
+  @@map("pay_components")
+}
+
+/// An employee's pay from a date. `lines` is JSON: [{ componentId, value }].
+model SalaryStructure {
+  id            String   @id @default(uuid()) @db.Char(36)
+  tenantId      String   @map("tenant_id") @db.Char(36)
+  employeeId    String   @map("employee_id") @db.Char(36)
+  effectiveFrom DateTime @map("effective_from") @db.Date
+  lines         String   @db.Text
+  createdById   String   @map("created_by_id") @db.Char(36)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  employee Employee @relation(fields: [employeeId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@unique([tenantId, employeeId, effectiveFrom], map: "salary_structures_from_key")
+  @@map("salary_structures")
+}
+
+enum PayrollStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+}
+
+model PayrollRun {
+  id            String        @id @default(uuid()) @db.Char(36)
+  tenantId      String        @map("tenant_id") @db.Char(36)
+  month         String        @db.Char(7)
+  status        PayrollStatus @default(DRAFT)
+  basis         String        @db.VarChar(20)
+  employeeCount Int           @default(0) @map("employee_count")
+  gross         Decimal       @default(0) @db.Decimal(16, 2)
+  deductions    Decimal       @default(0) @db.Decimal(16, 2)
+  net           Decimal       @default(0) @db.Decimal(16, 2)
+  calculatedAt  DateTime      @map("calculated_at")
+  submittedById String?       @map("submitted_by_id") @db.Char(36)
+  submittedAt   DateTime?     @map("submitted_at")
+  decidedById   String?       @map("decided_by_id") @db.Char(36)
+  decidedAt     DateTime?     @map("decided_at")
+  remarks       String?       @db.VarChar(2000)
+  createdById   String        @map("created_by_id") @db.Char(36)
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  payslips Payslip[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, month], map: "payroll_runs_month_key")
+  @@map("payroll_runs")
+}
+
+/// A payslip keeps its own copy of names and lines, so later master changes never alter it.
+model Payslip {
+  id          String   @id @default(uuid()) @db.Char(36)
+  tenantId    String   @map("tenant_id") @db.Char(36)
+  runId       String   @map("run_id") @db.Char(36)
+  employeeId  String   @map("employee_id") @db.Char(36)
+  month       String   @db.Char(7)
+  details     String   @db.Text
+  adjustments String   @db.Text
+  totalDays   Decimal  @map("total_days") @db.Decimal(6, 2)
+  paidDays    Decimal  @map("paid_days") @db.Decimal(6, 2)
+  gross       Decimal  @db.Decimal(14, 2)
+  deductions  Decimal  @db.Decimal(14, 2)
+  net         Decimal  @db.Decimal(14, 2)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  tenant   Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  run      PayrollRun @relation(fields: [runId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  employee Employee   @relation(fields: [employeeId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@unique([tenantId, runId, employeeId], map: "payslips_run_employee_key")
+  @@index([tenantId, employeeId], map: "payslips_employee_idx")
+  @@map("payslips")
+}
+
+model Notification {
+  id        String    @id @default(uuid()) @db.Char(36)
+  tenantId  String    @map("tenant_id") @db.Char(36)
+  userId    String    @map("user_id") @db.Char(36)
+  event     String    @db.VarChar(40)
+  title     String    @db.VarChar(200)
+  body      String?   @db.VarChar(1000)
+  /// "kind:id" of the record to open.
+  link      String?   @db.VarChar(100)
+  /// Set on reminders so the same one is never sent twice.
+  dedupeKey String?   @map("dedupe_key") @db.VarChar(150)
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user   User   @relation("NotificationUser", fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, userId, dedupeKey], map: "notifications_dedupe_key")
+  @@index([tenantId, userId, createdAt], map: "notifications_user_idx")
+  @@map("notifications")
+}
+
+enum EmailStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+model EmailOutbox {
+  id        String      @id @default(uuid()) @db.Char(36)
+  tenantId  String      @map("tenant_id") @db.Char(36)
+  userId    String      @map("user_id") @db.Char(36)
+  subject   String      @db.VarChar(200)
+  body      String      @db.Text
+  status    EmailStatus @default(PENDING)
+  attempts  Int         @default(0)
+  lastError String?     @map("last_error") @db.VarChar(500)
+  sentAt    DateTime?   @map("sent_at")
+  createdAt DateTime    @default(now()) @map("created_at")
+  updatedAt DateTime    @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, status], map: "email_outbox_status_idx")
+  @@map("email_outbox")
+}
+
+enum RecordDocumentEntity {
+  EMPLOYEE
+  GRN
+  INVOICE
+}
+
+/// Files attached to employees, deliveries and supplier invoices.
+model RecordDocument {
+  id           String               @id @default(uuid()) @db.Char(36)
+  tenantId     String               @map("tenant_id") @db.Char(36)
+  entityType   RecordDocumentEntity @map("entity_type")
+  entityId     String               @map("entity_id") @db.Char(36)
+  category     String               @db.VarChar(40)
+  fileName     String               @map("file_name") @db.VarChar(255)
+  mimeType     String               @map("mime_type") @db.VarChar(150)
+  sizeBytes    Int                  @map("size_bytes")
+  storageKey   String               @map("storage_key") @db.VarChar(300)
+  uploadedById String               @map("uploaded_by_id") @db.Char(36)
+  createdAt    DateTime             @default(now()) @map("created_at")
+  updatedAt    DateTime             @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, entityType, entityId], map: "record_documents_entity_idx")
+  @@map("record_documents")
+}
+
+enum AccountingSource {
+  VENDOR
+  INVOICE
+  PAYMENT
+}
+
+enum AccountingStatus {
+  EXPORTED
+  POSTED
+  FAILED
+}
+
+/// What has been handed to the accounting system, per adapter, so nothing goes twice.
+model AccountingEntry {
+  id           String           @id @default(uuid()) @db.Char(36)
+  tenantId     String           @map("tenant_id") @db.Char(36)
+  adapter      String           @db.VarChar(30)
+  sourceType   AccountingSource @map("source_type")
+  sourceId     String           @map("source_id") @db.Char(36)
+  batchId      String           @map("batch_id") @db.Char(36)
+  code         String           @db.VarChar(32)
+  status       AccountingStatus
+  message      String?          @db.VarChar(1000)
+  exportedById String           @map("exported_by_id") @db.Char(36)
+  exportedAt   DateTime         @map("exported_at")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, adapter, sourceType, sourceId], map: "accounting_entries_source_key")
+  @@index([tenantId, batchId], map: "accounting_entries_batch_idx")
+  @@map("accounting_entries")
+}
