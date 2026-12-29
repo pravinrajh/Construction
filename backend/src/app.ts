@@ -1,7 +1,10 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express, { type Express } from 'express';
 import { corsOptions } from './config/cors/index.js';
+import { env } from './config/env/index.js';
 import { logger } from './config/logger/index.js';
 import { createPrismaStore } from './composition/prisma-store.js';
 import { errorHandler } from './middleware/error-handling/index.js';
@@ -17,6 +20,29 @@ const silentMailer: PasswordResetMailer = {
   },
 };
 
+const frontendDist = path.resolve(import.meta.dirname, '../../frontend/dist');
+const frontendIndex = path.join(frontendDist, 'index.html');
+
+/** Serve the built web app from the API process when `frontend/dist` exists. */
+function serveFrontend(app: Express): void {
+  if (env.NODE_ENV === 'test' || !fs.existsSync(frontendIndex)) {
+    return;
+  }
+
+  app.use(express.static(frontendDist, { index: false }));
+  app.use((request, response, next) => {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      next();
+      return;
+    }
+    if (request.path.startsWith('/api') || request.path === '/health') {
+      next();
+      return;
+    }
+    response.sendFile(frontendIndex);
+  });
+}
+
 export function createApp(store: DataStore = createPrismaStore(), mailer: PasswordResetMailer = silentMailer): Express {
   const app = express();
 
@@ -30,6 +56,7 @@ export function createApp(store: DataStore = createPrismaStore(), mailer: Passwo
   });
 
   app.use('/api', createApiRouter(withNotifications(store), mailer));
+  serveFrontend(app);
 
   app.use((_request, response) => {
     response.status(404).json({ error: { code: 'NOT_FOUND', message: 'Not found' } });
